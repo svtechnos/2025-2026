@@ -28,6 +28,8 @@ This is the frozen hardware baseline for the 2026 robot.
 
 ## 2️⃣ Connection Specification
 
+
+
 **SVTechno FRC2026 Connection Spec v1.1**
 
 Defines: - USB topology (direct + powered hub) - CAN FD architecture -
