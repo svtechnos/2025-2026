@@ -1,0 +1,51 @@
+# Ball Tracking Configuration for FRC 2026 REBUILT
+# Sprint 5 Implementation
+
+ball_tracking:
+  enabled: true
+  processing_fps: 30              # Downsample from 60fps camera
+  camera_id: "front_camera_1"     # Which camera to use
+
+color_detector:
+  hsv_lower: [20, 100, 100]       # Yellow lower bound [H, S, V]
+  hsv_upper: [35, 255, 255]       # Yellow upper bound
+  min_circularity: 0.7            # Perfect circle = 1.0
+  min_area_px: 100                # Filter small blobs
+  max_area_px: 50000              # Filter large false positives
+  morph_kernel_size: 5            # Morphological operation kernel (odd number)
+
+tracker:
+  max_track_age_frames: 10        # Prune after N frames without detection
+  min_track_confidence: 0.5       # Publish only high-confidence tracks
+  distance_threshold_px: 100      # Association distance for Hungarian (pixels)
+  velocity_noise_std: 0.1         # Kalman process noise (m/frame)
+  position_noise_std: 0.05        # Kalman measurement noise (m)
+
+ml_classifier:
+  enabled: false                  # Phase 3 optional
+  model_path: "models/ball_classifier.onnx"
+  confidence_threshold: 0.7       # Minimum probability to accept detection
+  batch_size: 5                   # Max ROIs to batch per frame
+  input_size: 64                  # CNN input size (64×64)
+
+camera_intrinsics:
+  focal_length_px: 1000.0         # Calibrate from checkerboard (pixels)
+  ball_diameter_m: 0.150          # 5.91 inches = 150mm
+  image_width: 1920
+  image_height: 1080
+  image_center_x: 960             # 1920 / 2
+  image_center_y: 540             # 1080 / 2
+
+performance:
+  log_latency: true               # Enable latency logging
+  latency_warn_threshold_ms: 20   # Warn if pipeline exceeds this
+  latency_error_threshold_ms: 50  # Error if pipeline exceeds this
+  fps_window_size: 30             # FPS calculation window (frames)
+
+dashboard:
+  show_overlay: true              # Draw detections on video
+  overlay_color_bgr: [0, 255, 0]  # Green circles
+  overlay_thickness: 2
+  show_track_ids: true
+  show_confidence: true
+  show_distance: true
