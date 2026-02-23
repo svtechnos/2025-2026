@@ -1,21 +1,24 @@
 PLEASE OPEN THIS DOCUMENT IN OBSIDIAN, NOT CURSOR.
+
+> **Images are in the `assets/` folder next to this file.** Download the entire `Software/SVTVision/` folder to view images locally.
+
 ## Initial Setup
-![[Screenshot 2026-02-22 at 2.53.13 PM.png]]
-This is the initial setup for a field. Imagine our robot to be on the blue alliance. 
+![Initial Setup](assets/Screenshot%202026-02-22%20at%202.53.13%20PM.png)
+This is the initial setup for a field. Imagine our robot to be on the blue alliance.
 
 ## Plan 1
-![[Screenshot 2026-02-22 at 1.34.12 PM 3.png]]
+![Plan 1](assets/Screenshot%202026-02-22%20at%201.34.12%20PM%203.png)
 
 Our robot should plan to be in the middle or left starting position. We will target the balls directly behind us near the driver station. The autonomous routine will start with the robot and camera facing the ball cluster near the driver station. The routine should consist of the robot using an instance segmentation model and possibly an HSV model to detect and identify the cluster of balls. This will be set as the target. This target is then sent to the path planner and the robot moves there the robot is intaking, it will shoot those balls into the funnel-like Hub structure, scoring the balls.
 
 
 ## Plan 2 (Only implemented if robot can fit under the bar)
-![[Screenshot 2026-02-22 at 3.13.00 PM.png]]
+![Plan 2](assets/Screenshot%202026-02-22%20at%203.13.00%20PM.png)
 
 Our robot should plan to be in the left or right starting position. We will target the balls in the center. The autonomous routine will start with the path planner driving us forward a predetermined number of ft. (~6ft) in order to make the fuel bluster visible to the detection camera. The camera will use an instance segmentation model and possibly an HSV model to detect and identify a cluster of balls and pick them up. Then, using April-tag based navigation, the path planner will drive the robot back to an optimal scoring position and score the balls into the Hub.
 
 ## Sample Cluster Viewing
-![[Screenshot 2026-02-22 at 4.08.32 PM 1.png]]
+![Sample Cluster Viewing](assets/Screenshot%202026-02-22%20at%204.08.32%20PM%201.png)
 Metadata gathered and calculated by the camera:
 ```
 {
@@ -52,9 +55,8 @@ Metadata gathered and calculated by the camera:
   "detector_type": "yolo+hsv",  // Active detector: "yolo+hsv", "yolo", or "hsv"
   "timestamp_ms": 482910        // Monotonic clock timestamp in ms (for staleness checks on robot side)
 }
-
 ```
 
 ## Visual Model of Detection
-![[IMG_5713.png]]
+![Visual Model of Detection](assets/IMG_5713.png)
 The box represents the robot. The coral box represents the camera. And the blue lines represent the camera's FOV, as it views the several fuel clusters on the field.
