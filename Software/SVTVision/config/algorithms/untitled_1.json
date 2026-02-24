@@ -1,0 +1,61 @@
+{
+  "name": "Untitled",
+  "description": "",
+  "nodes": [
+    {
+      "id": "n_k7o1rnf",
+      "type": "source",
+      "source_type": "camera",
+      "name": "CameraSource",
+      "ports": {
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "frame",
+            "type": "frame"
+          }
+        ]
+      }
+    },
+    {
+      "id": "n_z9p9jv2",
+      "type": "sink",
+      "sink_type": "save_video",
+      "name": "SaveVideo",
+      "ports": {
+        "inputs": [
+          {
+            "name": "frame",
+            "type": "frame"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "frame",
+            "type": "frame"
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_nzouh9k",
+      "source_node": "n_k7o1rnf",
+      "source_port": "frame",
+      "target_node": "n_z9p9jv2",
+      "target_port": "frame"
+    }
+  ],
+  "layout": {
+    "n_k7o1rnf": {
+      "x": 208.67269897460938,
+      "y": 0
+    },
+    "n_z9p9jv2": {
+      "x": 430.2586364746094,
+      "y": 248.82760620117188
+    }
+  },
+  "updated_at": "2026-02-02T08:03:16.411001Z"
+}
