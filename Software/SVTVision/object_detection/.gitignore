@@ -1,0 +1,14 @@
+
+# Models (too large for GitHub — copy the models/ folder manually)
+models/
+*.onnx
+*.pt
+*.engine
+*.mlpackage
+
+# Python
+__pycache__/
+*.pyc
+.DS_Store
+networktables.json
+dashboard/networktables.json

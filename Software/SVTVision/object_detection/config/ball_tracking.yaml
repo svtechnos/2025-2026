@@ -7,8 +7,8 @@ ball_tracking:
   camera_id: "front_camera_1"     # Which camera to use
 
 color_detector:
-  hsv_lower: [20, 100, 100]       # Yellow lower bound [H, S, V]
-  hsv_upper: [35, 255, 255]       # Yellow upper bound
+  hsv_lower: [18, 90, 90]         # Yellow lower bound [H, S, V]
+  hsv_upper: [38, 255, 255]       # Yellow upper bound
   min_circularity: 0.7            # Perfect circle = 1.0
   min_area_px: 100                # Filter small blobs
   max_area_px: 50000              # Filter large false positives
@@ -16,31 +16,40 @@ color_detector:
 
 tracker:
   max_track_age_frames: 10        # Prune after N frames without detection
-  min_track_confidence: 0.5       # Publish only high-confidence tracks
-  distance_threshold_px: 100      # Association distance for Hungarian (pixels)
+  min_track_confidence: 0.3       # Publish only high-confidence tracks (was 0.5)
+  distance_threshold_px: 100      # Normal gate; shake recovery uses 3× gate automatically
   velocity_noise_std: 0.1         # Kalman process noise (m/frame)
   position_noise_std: 0.05        # Kalman measurement noise (m)
 
 ml_classifier:
-  enabled: false                  # Phase 3 optional
-  model_path: "models/ball_classifier.onnx"
-  confidence_threshold: 0.7       # Minimum probability to accept detection
-  batch_size: 5                   # Max ROIs to batch per frame
-  input_size: 64                  # CNN input size (64×64)
+  enabled: true                   # Use trained YOLOv8n ONNX model
+  model_path: "models/instance segmentation/v2/best (3).onnx"
+  confidence_threshold: 0.60      # YOLO confidence threshold
+  iou_threshold: 0.45             # NMS IoU threshold
+  batch_size: 1
+  input_size: 640                 # YOLOv8n input resolution
 
 camera_intrinsics:
   focal_length_px: 1000.0         # Calibrate from checkerboard (pixels)
   ball_diameter_m: 0.150          # 5.91 inches = 150mm
-  image_width: 1920
-  image_height: 1080
-  image_center_x: 960             # 1920 / 2
-  image_center_y: 540             # 1080 / 2
+  camera_height_m: 0.89535           # MEASURE THIS: camera lens height above floor (metres)
+  image_width: 1280
+  image_height: 720
+  image_center_x: 640             # 1280 / 2
+  image_center_y: 360             # 720 / 2
 
 performance:
   log_latency: true               # Enable latency logging
-  latency_warn_threshold_ms: 20   # Warn if pipeline exceeds this
-  latency_error_threshold_ms: 50  # Error if pipeline exceeds this
+  latency_warn_threshold_ms: 120  # Warn if pipeline exceeds this (YOLO CPU ~70ms)
+  latency_error_threshold_ms: 120 # Error if pipeline exceeds this
   fps_window_size: 30             # FPS calculation window (frames)
+
+clustering:
+  enabled: true
+  cluster_diameter_m: 0.6572      # 25.874 inches — max floor-plane pairwise distance between any two members
+  max_span_m: 0.635               # 25.00 inches — max horizontal span leftmost-to-rightmost ball
+  cluster_radius_px: 150          # pixel-space fallback when depth is unavailable
+  max_depth_gap_m: 1.2            # depth sanity guard — balls further apart in depth are NOT clustered
 
 dashboard:
   show_overlay: true              # Draw detections on video

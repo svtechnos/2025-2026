@@ -1,6 +1,6 @@
 """Utility classes and data models for ball tracking"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Tuple, List, Optional
 import numpy as np
 
@@ -45,6 +45,31 @@ class BallDetection:
 
 
 @dataclass
+class BallCluster:
+    """
+    A group of nearby balls, useful for path planning.
+
+    Attributes:
+        cluster_id:    Unique cluster index (sorted nearest-first)
+        centroid_x:    Mean x position of all balls in cluster (pixels)
+        centroid_y:    Mean y position of all balls in cluster (pixels)
+        ball_count:    Number of balls in this cluster
+        ball_ids:      Track IDs of member balls
+        distance_m:    Distance to the nearest ball in the cluster (metres)
+        span_radius_px: Pixel radius enclosing all ball edges from the centroid
+        span_m:        Real-world horizontal span leftmost-to-rightmost ball (metres); 0 if unknown
+    """
+    cluster_id: int
+    centroid_x: float
+    centroid_y: float
+    ball_count: int
+    ball_ids: List[int]
+    distance_m: float
+    span_radius_px: float
+    span_m: float = 0.0
+
+
+@dataclass
 class PipelineResult:
     """Result from ball detection pipeline"""
     tracks: List['Track']
@@ -52,6 +77,7 @@ class PipelineResult:
     latency_ms: float
     fps: float
     timestamp: float
+    clusters: List[BallCluster] = field(default_factory=list)
 
 
 # Exceptions

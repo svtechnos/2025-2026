@@ -15,15 +15,19 @@
 // ─────────────────────────────────────────────────────
 
 const state = {
-  tracks:      [],
-  nearest:     null,
-  latency_ms:  0,
-  fps:         0,
-  health:      'INITIALIZING',
-  debugMode:   false,
+  tracks:        [],
+  clusters:      [],
+  nearest:       null,
+  latency_ms:    0,
+  fps:           0,
+  health:        'INITIALIZING',
+  debugMode:     true,
+  lowLightMode:  false,
+  activeModel:   'v2',
   latencyHistory: [],   // last 60 values for sparkline
 };
 
+// Fallback frame dimensions — overridden by feedImg.naturalWidth/Height at runtime
 const IMG_W = 1280;
 const IMG_H = 720;
 
@@ -38,6 +42,44 @@ socket.on('connect', () => {
   setHealth('CONNECTING');
 });
 
+// One-time slider sync when server sends initial state
+socket.on('init', (data) => {
+  if (data.hsv_lower) syncHSVSliders(data.hsv_lower, data.hsv_upper);
+  if (data.active_device !== undefined) setActiveCamBtn(data.active_device);
+  if (data.active_model  !== undefined) setActiveModelBtn(data.active_model);
+  if (data.gimbal) {
+    _gimbalConnected = !!data.gimbal.connected;
+    _gimbalPan  = data.gimbal.pan  ?? 0;
+    _gimbalTilt = data.gimbal.tilt ?? 42;
+    _updateGimbalDisplay();
+  }
+});
+
+socket.on('camera_switched', (data) => {
+  const btns = document.querySelectorAll('.cam-btn');
+  btns.forEach(b => b.classList.remove('switching'));
+  if (data.ok) {
+    setActiveCamBtn(data.device);
+    setText('camera-status', `Device ${data.device}`);
+  } else {
+    // Switch failed — restore active state to current
+    btns.forEach(b => {
+      if (b.dataset.dev === String(data.device)) b.classList.remove('active');
+    });
+  }
+});
+
+socket.on('model_switched', (data) => {
+  const btns = document.querySelectorAll('.model-btn');
+  btns.forEach(b => b.classList.remove('switching'));
+  if (data.ok) {
+    setActiveModelBtn(data.version);
+  } else {
+    // Revert button to current active model
+    setActiveModelBtn(state.activeModel);
+  }
+});
+
 socket.on('disconnect', () => {
   console.log('[WS] Disconnected');
   setHealth('DISCONNECTED');
@@ -45,6 +87,7 @@ socket.on('disconnect', () => {
 
 socket.on('telemetry', (data) => {
   state.tracks     = data.tracks     || [];
+  state.clusters   = data.clusters   || [];
   state.nearest    = data.nearest    || null;
   state.latency_ms = data.latency_ms || 0;
   state.fps        = data.fps        || 0;
@@ -58,8 +101,13 @@ socket.on('telemetry', (data) => {
   updateTracksTable(data.tracks);
   drawSparkline();
 
-  // Sync slider values if server pushed an update
-  if (data.hsv_lower) syncHSVSliders(data.hsv_lower, data.hsv_upper);
+  // HSV sliders are NOT synced here — only synced once on 'init' event
+
+  // Keep low-light button in sync if server state ever differs
+  if (data.low_light_mode !== undefined && data.low_light_mode !== state.lowLightMode) {
+    state.lowLightMode = data.low_light_mode;
+    _updateLowLightBtn();
+  }
 });
 
 // ─────────────────────────────────────────────────────
@@ -166,23 +214,38 @@ const canvas  = document.getElementById('overlay-canvas');
 const ctx     = canvas.getContext('2d');
 const feedImg = document.getElementById('camera-feed');
 
-// Resize canvas to match rendered image size
+// Keep canvas drawing buffer in sync with its CSS display size.
+// The feed-wrapper is forced to 16:9 via CSS aspect-ratio, so the canvas
+// always has the same aspect ratio as the 1280×720 stream — no letterbox,
+// no offset, simple linear mapping.
 function resizeCanvas() {
-  canvas.width  = feedImg.clientWidth  || IMG_W;
-  canvas.height = feedImg.clientHeight || IMG_H;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w > 0 && h > 0) {
+    canvas.width  = w;
+    canvas.height = h;
+  }
 }
 window.addEventListener('resize', resizeCanvas);
-feedImg.addEventListener('load', resizeCanvas);
-setTimeout(resizeCanvas, 200);
-
-// Coordinate scale: image may be rendered smaller than IMG_W×IMG_H
-function scaleX(px) { return (px / IMG_W) * canvas.width;  }
-function scaleY(py) { return (py / IMG_H) * canvas.height; }
-function scaleR(r)  { return (r  / IMG_W) * canvas.width;  }
+// Poll until the canvas has a non-zero CSS size (MJPEG img may delay layout)
+(function waitForLayout() {
+  if (canvas.clientWidth > 0) { resizeCanvas(); }
+  else { setTimeout(waitForLayout, 50); }
+})();
 
 // Draw loop — always runs, canvas is only visible when debug is ON
 function drawLoop() {
   requestAnimationFrame(drawLoop);
+
+  // Always read actual frame dimensions from the live MJPEG image element.
+  // Falls back to IMG_W/IMG_H until the first frame loads.
+  const srcW = feedImg.naturalWidth  || IMG_W;
+  const srcH = feedImg.naturalHeight || IMG_H;
+
+  // Rebuild scale functions with current frame size every draw
+  const sX = (px) => (px / srcW) * canvas.width;
+  const sY = (py) => (py / srcH) * canvas.height;
+  const sR = (r)  => (r  / srcW) * canvas.width;
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!state.debugMode) return;
@@ -197,10 +260,48 @@ function drawLoop() {
     return;
   }
 
+  // ── Cluster outlines (drawn first, underneath ball circles) ──
+  const clusters = state.clusters || [];
+  clusters.forEach((c, i) => {
+    const cx   = sX(c.x);
+    const cy   = sY(c.y);
+    const span = sR(c.span_px);
+    const isNearest = i === 0;
+    const clrStroke = isNearest ? '#ff8800' : '#ffaa44';
+    const clrFill   = isNearest ? 'rgba(255,136,0,0.08)' : 'rgba(255,170,68,0.06)';
+
+    // Dashed spanning circle
+    ctx.save();
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(span, 12), 0, Math.PI * 2);
+    ctx.strokeStyle = clrStroke;
+    ctx.lineWidth = isNearest ? 2.5 : 1.8;
+    ctx.stroke();
+    ctx.fillStyle = clrFill;
+    ctx.fill();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Centroid dot
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fillStyle = clrStroke;
+    ctx.fill();
+
+    // Label: ball count, distance, width
+    const spanIn = c.span_m != null ? (c.span_m * 39.3701).toFixed(1) + '"' : '?';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillStyle = clrStroke;
+    const labelX = cx + Math.max(span, 12) + 5;
+    ctx.fillText(`×${c.count}  ${c.distance_m.toFixed(1)}m`, labelX, cy - 2);
+    ctx.fillText(spanIn + ' wide', labelX, cy + 13);
+  });
+
   tracks.forEach((t, i) => {
-    const cx   = scaleX(t.x);
-    const cy   = scaleY(t.y);
-    const r    = scaleR(t.radius);
+    const cx   = sX(t.x);
+    const cy   = sY(t.y);
+    const r    = sR(t.radius);
     const isNearest = i === 0;
 
     const color = isNearest ? '#00ff88' : '#00ccff';
@@ -224,43 +325,6 @@ function drawLoop() {
     ctx.moveTo(cx, cy - cs); ctx.lineTo(cx, cy + cs);
     ctx.stroke();
 
-    // ── Velocity arrow ──
-    const vscale = 0.6;
-    const ex = cx + t.vx * vscale;
-    const ey = cy + t.vy * vscale;
-    if (Math.abs(ex - cx) + Math.abs(ey - cy) > 8) {
-      drawArrow(ctx, cx, cy, ex, ey, '#ffaa00', 2);
-    }
-
-    // ── Label box ──
-    const lines = [
-      `ID #${t.id}${isNearest ? '  ◀ nearest' : ''}`,
-      `dist: ${t.distance_m.toFixed(2)} m`,
-      `conf: ${(t.confidence * 100).toFixed(0)}%`,
-      `vel:  (${t.vx.toFixed(0)}, ${t.vy.toFixed(0)}) px/s`,
-    ];
-
-    const lx = cx + r + 8;
-    const ly = cy - 30;
-    const lineH = 16;
-    const boxW  = 170;
-    const boxH  = lines.length * lineH + 10;
-
-    // Box background
-    ctx.fillStyle = 'rgba(0,0,0,0.72)';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    roundRect(ctx, lx, ly, boxW, boxH, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Text
-    ctx.font = '12px monospace';
-    lines.forEach((line, j) => {
-      ctx.fillStyle = j === 0 ? color : '#cccccc';
-      ctx.fillText(line, lx + 7, ly + 15 + j * lineH);
-    });
-
     // ── Bearing line to bottom of frame ──
     if (isNearest) {
       ctx.setLineDash([4, 4]);
@@ -280,7 +344,7 @@ function drawLoop() {
   ctx.font = '12px monospace';
   ctx.fillStyle = '#aaffaa';
   ctx.fillText(
-    `DEBUG  │  tracks: ${tracks.length}  │  `+
+    `DEBUG  │  tracks: ${tracks.length}  │  clusters: ${clusters.length}  │  `+
     `lat: ${state.latency_ms.toFixed(1)}ms  │  `+
     `fps: ${state.fps.toFixed(1)}  │  `+
     `health: ${state.health}`,
@@ -311,6 +375,30 @@ function toggleDebug() {
   }
 
   socket.emit('toggle_debug', { enabled: state.debugMode });
+}
+
+// ─────────────────────────────────────────────────────
+// Low-Light Toggle
+// ─────────────────────────────────────────────────────
+
+function _updateLowLightBtn() {
+  const btn  = document.getElementById('ll-btn');
+  const hint = document.getElementById('ll-hint');
+  if (state.lowLightMode) {
+    btn.textContent  = 'ON';
+    btn.className    = 'debug-btn on';
+    hint.textContent = 'YOLO threshold 0.28 + HSV colour fusion active';
+  } else {
+    btn.textContent  = 'OFF';
+    btn.className    = 'debug-btn off';
+    hint.textContent = 'Normal detection mode';
+  }
+}
+
+function toggleLowLight() {
+  state.lowLightMode = !state.lowLightMode;
+  _updateLowLightBtn();
+  socket.emit('toggle_low_light', { enabled: state.lowLightMode });
 }
 
 // ─────────────────────────────────────────────────────
@@ -436,6 +524,43 @@ function drawSparkline() {
 // Helpers
 // ─────────────────────────────────────────────────────
 
+function switchCamera(dev) {
+  const btns = document.querySelectorAll('.cam-btn');
+  btns.forEach(b => b.classList.remove('active', 'switching'));
+  const target = document.getElementById(`cam-btn-${dev}`);
+  if (target) target.classList.add('switching');
+  setText('camera-status', `Switching…`);
+  socket.emit('switch_camera', { device: dev });
+}
+
+function setActiveCamBtn(dev) {
+  const btns = document.querySelectorAll('.cam-btn');
+  btns.forEach(b => {
+    b.classList.remove('active', 'switching');
+    b.dataset.dev = b.id.replace('cam-btn-', '');
+  });
+  const active = document.getElementById(`cam-btn-${dev}`);
+  if (active) active.classList.add('active');
+}
+
+function switchModel(version) {
+  const btns = document.querySelectorAll('[id^="model-btn-"]');
+  btns.forEach(b => b.classList.remove('active', 'switching'));
+  const target = document.getElementById(`model-btn-${version}`);
+  if (target) target.classList.add('switching');
+  setText('model-status', 'Switching…');
+  socket.emit('switch_model', { version });
+}
+
+function setActiveModelBtn(version) {
+  state.activeModel = version;
+  const btns = document.querySelectorAll('[id^="model-btn-"]');
+  btns.forEach(b => b.classList.remove('active', 'switching'));
+  const active = document.getElementById(`model-btn-${version}`);
+  if (active) active.classList.add('active');
+  setText('model-status', version);
+}
+
 function setText(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
@@ -485,8 +610,193 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // ─────────────────────────────────────────────────────
+// Gimbal Control
+// ─────────────────────────────────────────────────────
+
+let _gimbalConnected = false;
+let _gimbalPan       = 0;
+let _gimbalTilt      = 42;
+let _gimbalRoll      = null;
+let _gimbalPitch     = null;
+let _gimbalYaw       = null;
+let _dpadTimer       = null;
+let _dpadDir         = null;
+let _lastDpadLogTime    = 0;     // throttle dashboard→server TX log
+let _gimbalFetchPending = false; // prevent request pile-up
+
+const DPAD_STEP_DEG     = 4;    // degrees moved per tick
+const DPAD_TICK_MS      = 55;   // tick interval while held (~18 Hz)
+const DPAD_LOG_INTERVAL = 500;  // log at most every 500 ms during hold
+
+socket.on('gimbal_state', (s) => {
+  _gimbalConnected = !!s.connected;
+  const badge = document.getElementById('gimbal-status-badge');
+  if (badge) {
+    badge.textContent = s.connected ? `Connected · ${s.port}` : (s.error || 'Disconnected');
+    badge.classList.toggle('badge-ok',  s.connected);
+    badge.classList.toggle('badge-bad', !s.connected);
+  }
+  if (s.pan  !== undefined) { _gimbalPan  = s.pan; }
+  if (s.tilt !== undefined) { _gimbalTilt = s.tilt; }
+  _updateGimbalDisplay();
+});
+
+socket.on('gimbal_imu', (imu) => {
+  _gimbalRoll  = imu.roll;
+  _gimbalPitch = imu.pitch;
+  _gimbalYaw   = imu.yaw;
+  _updateGimbalDisplay();
+});
+
+socket.on('serial_ports', (ports) => {
+  const sel = document.getElementById('gimbal-port-select');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">— Select port —</option>';
+  ports.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.device;
+    opt.textContent = p.description ? `${p.device}  (${p.description})` : p.device;
+    sel.appendChild(opt);
+  });
+});
+
+function _updateGimbalDisplay() {
+  setText('gimbal-pan-val',   `${Math.round(_gimbalPan)}°`);
+  setText('gimbal-tilt-val',  `${Math.round(_gimbalTilt)}°`);
+  setText('gimbal-roll-val',  _gimbalRoll  !== null ? `${_gimbalRoll.toFixed(1)}°`  : '—°');
+  setText('gimbal-pitch-val', _gimbalPitch !== null ? `${_gimbalPitch.toFixed(1)}°` : '—°');
+  setText('gimbal-yaw-val',   _gimbalYaw   !== null ? `${_gimbalYaw.toFixed(1)}°`   : '—°');
+}
+
+function dpadStart(dir) {
+  if (_dpadDir === dir) return;   // already held
+  dpadStop();
+  _dpadDir = dir;
+  _dpadTick();   // immediate first move
+  _dpadTimer = setInterval(_dpadTick, DPAD_TICK_MS);
+}
+
+function dpadStop() {
+  if (_dpadTimer) { clearInterval(_dpadTimer); _dpadTimer = null; }
+  _dpadDir = null;
+}
+
+function _dpadTick() {
+  if (_dpadDir === 'panLeft')   _gimbalPan  = Math.max(-180, _gimbalPan  - DPAD_STEP_DEG);
+  if (_dpadDir === 'panRight')  _gimbalPan  = Math.min( 180, _gimbalPan  + DPAD_STEP_DEG);
+  if (_dpadDir === 'tiltUp')    _gimbalTilt = Math.min(  90, _gimbalTilt + DPAD_STEP_DEG);
+  if (_dpadDir === 'tiltDown')  _gimbalTilt = Math.max(   0, _gimbalTilt - DPAD_STEP_DEG);
+  _updateGimbalDisplay();
+
+  // HTTP POST — ~5ms round-trip vs ~150ms for SocketIO polling
+  if (!_gimbalFetchPending) {
+    _gimbalFetchPending = true;
+    const pan = _gimbalPan, tilt = _gimbalTilt;
+    fetch('/api/gimbal/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pan, tilt }),
+    }).finally(() => { _gimbalFetchPending = false; });
+  }
+
+  // Throttled log — show direction + target angles without flooding console
+  const now = Date.now();
+  if (now - _lastDpadLogTime >= DPAD_LOG_INTERVAL) {
+    _lastDpadLogTime = now;
+    const dirLabel = { panLeft: '◄ Pan L', panRight: '► Pan R', tiltUp: '▲ Tilt U', tiltDown: '▼ Tilt D' }[_dpadDir] || _dpadDir;
+    appendLog(`→ CMD ${dirLabel}  pan=${Math.round(_gimbalPan)}°  tilt=${Math.round(_gimbalTilt)}°`, 'info');
+  }
+}
+
+function scanPorts() {
+  socket.emit('list_serial_ports');
+}
+
+function gimbalConnect() {
+  const portInput = document.getElementById('gimbal-port-input');
+  const port = portInput ? portInput.value.trim() : '';
+  const badge = document.getElementById('gimbal-status-badge');
+  if (badge) { badge.textContent = 'Connecting…'; badge.className = 'panel-badge gimbal-status-badge'; }
+  socket.emit('gimbal_connect', { port: port || null });
+}
+
+function gimbalDisconnect() {
+  dpadStop();
+  socket.emit('gimbal_disconnect');
+}
+
+function gimbalHome() {
+  dpadStop();
+  _gimbalPan  = 0;
+  _gimbalTilt = 42;
+  _updateGimbalDisplay();
+  fetch('/api/gimbal/set', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pan: 0, tilt: 42 }),
+  }).catch(() => {});
+  socket.emit('gimbal_home');  // still emit for the console log
+}
+
+// ─────────────────────────────────────────────────────
+// Debug Console
+// ─────────────────────────────────────────────────────
+
+const MAX_CONSOLE_LINES = 100;
+let _consoleLinesCount = 0;
+
+socket.on('log', (data) => {
+  appendLog(data.msg, data.level || 'info');
+});
+
+function appendLog(msg, level = 'info') {
+  const body = document.getElementById('console-body');
+  if (!body) return;
+
+  const now = new Date();
+  const ts  = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+
+  const line = document.createElement('div');
+  line.className = `console-line log-${level}`;
+  line.innerHTML = `<span class="console-ts">[${ts}]</span>${_escapeHtml(msg)}`;
+  body.appendChild(line);
+
+  _consoleLinesCount++;
+  if (_consoleLinesCount > MAX_CONSOLE_LINES) {
+    body.removeChild(body.firstChild);
+    _consoleLinesCount--;
+  }
+
+  // Auto-scroll to bottom
+  body.scrollTop = body.scrollHeight;
+}
+
+function clearConsole() {
+  const body = document.getElementById('console-body');
+  if (body) { body.innerHTML = ''; _consoleLinesCount = 0; }
+}
+
+function _escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─────────────────────────────────────────────────────
 // Init
 // ─────────────────────────────────────────────────────
 
 updateHSVSwatch();
 drawLoop();
+
+// Apply initial button states to match default state values
+(function initButtons() {
+  const dbgBtn  = document.getElementById('debug-btn');
+  const dbgHint = document.getElementById('debug-hint');
+  const wrap    = document.querySelector('.feed-wrapper');
+  if (state.debugMode) {
+    dbgBtn.textContent  = 'ON';
+    dbgBtn.className    = 'debug-btn on';
+    dbgHint.textContent = 'Bounding boxes, labels, velocity vectors active';
+    wrap.classList.add('debug-active');
+  }
+  _updateLowLightBtn();
+})();

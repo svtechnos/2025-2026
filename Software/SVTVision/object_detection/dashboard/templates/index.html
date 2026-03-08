@@ -23,7 +23,7 @@
 <!-- ═══════════════════════════ MAIN GRID ════════════════════════ -->
 <main>
 
-  <!-- ── LEFT COLUMN: Camera Feed ── -->
+  <!-- ── LEFT COLUMN: Camera Feed + Gimbal ── -->
   <section class="camera-section">
 
     <!-- Debug toggle — prominent, always visible -->
@@ -34,6 +34,14 @@
       </button>
       <span class="debug-hint" id="debug-hint">
         Bounding boxes hidden
+      </span>
+      <span class="debug-bar-sep"></span>
+      <span class="debug-label">Low Light</span>
+      <button id="ll-btn" class="debug-btn off" onclick="toggleLowLight()">
+        OFF
+      </button>
+      <span class="debug-hint" id="ll-hint">
+        Normal detection mode
       </span>
     </div>
 
@@ -49,6 +57,91 @@
       <!-- Overlay badges always visible -->
       <div class="feed-overlay-tl" id="feed-fps">-- fps</div>
       <div class="feed-overlay-tr" id="feed-latency">-- ms</div>
+    </div>
+
+    <!-- ─ Gimbal Control (horizontal strip below camera) ─ -->
+    <div class="gimbal-strip" id="panel-gimbal">
+      <div class="gimbal-strip-header">
+        <span class="panel-title">Gimbal Control</span>
+        <span class="panel-badge gimbal-status-badge" id="gimbal-status-badge">Disconnected</span>
+      </div>
+      <div class="gimbal-strip-body">
+
+        <!-- D-pad -->
+        <div>
+          <div class="dpad">
+            <div class="dpad-row">
+              <div class="dpad-empty"></div>
+              <button class="dpad-btn"
+                onmousedown="dpadStart('tiltUp')"   onmouseup="dpadStop()" onmouseleave="dpadStop()"
+                ontouchstart="dpadStart('tiltUp')"  ontouchend="dpadStop()">▲<br/><span>Tilt</span></button>
+              <div class="dpad-empty"></div>
+            </div>
+            <div class="dpad-row">
+              <button class="dpad-btn"
+                onmousedown="dpadStart('panLeft')"  onmouseup="dpadStop()" onmouseleave="dpadStop()"
+                ontouchstart="dpadStart('panLeft')" ontouchend="dpadStop()">◄<br/><span>Pan</span></button>
+              <button class="dpad-btn dpad-home" onclick="gimbalHome()">⌂<br/><span>Home</span></button>
+              <button class="dpad-btn"
+                onmousedown="dpadStart('panRight')"  onmouseup="dpadStop()" onmouseleave="dpadStop()"
+                ontouchstart="dpadStart('panRight')" ontouchend="dpadStop()">►<br/><span>Pan</span></button>
+            </div>
+            <div class="dpad-row">
+              <div class="dpad-empty"></div>
+              <button class="dpad-btn"
+                onmousedown="dpadStart('tiltDown')"  onmouseup="dpadStop()" onmouseleave="dpadStop()"
+                ontouchstart="dpadStart('tiltDown')" ontouchend="dpadStop()">▼<br/><span>Tilt</span></button>
+              <div class="dpad-empty"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Angle readouts: commanded + IMU sensor -->
+        <div class="gimbal-strip-angles">
+          <div class="gimbal-angle-group">
+            <span class="gimbal-angle-label">Commanded</span>
+            <div class="gimbal-readout">
+              <span class="gimbal-readout-cell">Pan&nbsp;<span class="mono" id="gimbal-pan-val">0°</span></span>
+              <span class="gimbal-readout-cell">Tilt&nbsp;<span class="mono" id="gimbal-tilt-val">42°</span></span>
+            </div>
+          </div>
+          <div class="gimbal-angle-group">
+            <span class="gimbal-angle-label">IMU Sensor</span>
+            <div class="gimbal-readout">
+              <span class="gimbal-readout-cell">Roll&nbsp;<span class="mono" id="gimbal-roll-val">—°</span></span>
+              <span class="gimbal-readout-cell">Pitch&nbsp;<span class="mono" id="gimbal-pitch-val">—°</span></span>
+              <span class="gimbal-readout-cell">Yaw&nbsp;<span class="mono" id="gimbal-yaw-val">—°</span></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connection controls + port selector -->
+        <div class="gimbal-strip-connect">
+          <div class="gimbal-port-row">
+            <input type="text" id="gimbal-port-input" placeholder="Auto-detect" class="gimbal-port-input" />
+            <button class="gimbal-btn secondary" onclick="scanPorts()">Scan</button>
+          </div>
+          <select id="gimbal-port-select" class="gimbal-port-select"
+                  onchange="document.getElementById('gimbal-port-input').value=this.value">
+            <option value="">— Select port —</option>
+          </select>
+          <div class="gimbal-connect-row">
+            <button class="gimbal-btn" id="gimbal-connect-btn" onclick="gimbalConnect()">Connect</button>
+            <button class="gimbal-btn secondary" onclick="gimbalDisconnect()">Disconnect</button>
+            <button class="gimbal-btn secondary" onclick="gimbalHome()">Home</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ─ Debug Console ─ -->
+    <div class="console-panel" id="console-panel">
+      <div class="console-header">
+        <span class="panel-title">Console</span>
+        <button class="btn-small" onclick="clearConsole()">Clear</button>
+      </div>
+      <div class="console-body" id="console-body"></div>
     </div>
 
   </section>
@@ -138,6 +231,35 @@
       </div>
       <!-- Mini latency sparkline -->
       <canvas id="latency-chart" height="50"></canvas>
+    </div>
+
+    <!-- ─ Camera Device ─ -->
+    <div class="panel" id="panel-camera">
+      <div class="panel-header">
+        <span class="panel-title">Camera Device</span>
+        <span class="panel-badge" id="camera-status">Device 1</span>
+      </div>
+      <div class="panel-body">
+        <div class="camera-btn-group">
+          <button class="cam-btn" id="cam-btn-0" onclick="switchCamera(0)">Dev 0</button>
+          <button class="cam-btn" id="cam-btn-1" onclick="switchCamera(1)">Dev 1</button>
+          <button class="cam-btn" id="cam-btn-2" onclick="switchCamera(2)">Dev 2</button>
+          <button class="cam-btn" id="cam-btn-3" onclick="switchCamera(3)">Dev 3</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─ Detection Model ─ -->
+    <div class="panel" id="panel-model">
+      <div class="panel-header">
+        <span class="panel-title">Detection Model</span>
+        <span class="panel-badge" id="model-status">v1</span>
+      </div>
+      <div class="panel-body">
+        <div class="camera-btn-group">
+          <button class="cam-btn active" id="model-btn-v2" onclick="switchModel('v2')">v2</button>
+        </div>
+      </div>
     </div>
 
     <!-- ─ HSV Tuning ─ -->

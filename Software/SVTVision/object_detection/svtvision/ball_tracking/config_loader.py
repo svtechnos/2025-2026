@@ -43,6 +43,7 @@ class CameraIntrinsics:
     """Camera calibration parameters"""
     focal_length_px: float = 1000.0
     ball_diameter_m: float = 0.150
+    camera_height_m: float = 0.50   # camera lens height above floor (metres) — measure and update
     image_width: int = 1920
     image_height: int = 1080
     image_center_x: int = 960
@@ -59,17 +60,28 @@ class PerformanceConfig:
 
 
 @dataclass
+class ClusteringConfig:
+    """Configuration for ball clustering"""
+    enabled: bool = True
+    cluster_diameter_m: float = 0.6572  # 25.874 in — max floor-plane pairwise distance between any two cluster members
+    max_span_m: float = 0.635           # 25.00 in — max real-world horizontal span (leftmost to rightmost ball)
+    max_depth_gap_m: float = 1.2        # depth sanity guard — balls further apart in depth are NOT clustered
+    cluster_radius_px: float = 150.0    # pixel-space fallback when depth is unavailable
+
+
+@dataclass
 class BallTrackingConfig:
     """Master configuration for ball tracking pipeline"""
-    enabled: bool = True
-    processing_fps: int = 30
-    camera_id: str = "front_camera_1"
-
     color_detector: ColorDetectorConfig
     tracker: TrackerConfig
     ml_classifier: MLClassifierConfig
     camera_intrinsics: CameraIntrinsics
     performance: PerformanceConfig
+    clustering: ClusteringConfig = None
+
+    enabled: bool = True
+    processing_fps: int = 30
+    camera_id: str = "front_camera_1"
 
     @classmethod
     def from_yaml(cls, yaml_path: str) -> 'BallTrackingConfig':
@@ -122,6 +134,7 @@ class BallTrackingConfig:
         intrinsics = CameraIntrinsics(
             focal_length_px=data['camera_intrinsics']['focal_length_px'],
             ball_diameter_m=data['camera_intrinsics']['ball_diameter_m'],
+            camera_height_m=data['camera_intrinsics'].get('camera_height_m', 0.50),
             image_width=data['camera_intrinsics']['image_width'],
             image_height=data['camera_intrinsics']['image_height'],
             image_center_x=data['camera_intrinsics']['image_center_x'],
@@ -135,6 +148,15 @@ class BallTrackingConfig:
             fps_window_size=data['performance']['fps_window_size']
         )
 
+        cluster_section = data.get('clustering', {})
+        cluster_cfg = ClusteringConfig(
+            enabled=cluster_section.get('enabled', True),
+            cluster_diameter_m=cluster_section.get('cluster_diameter_m', 0.6572),
+            max_span_m=cluster_section.get('max_span_m', 0.635),
+            max_depth_gap_m=cluster_section.get('max_depth_gap_m', 1.2),
+            cluster_radius_px=cluster_section.get('cluster_radius_px', 150.0),
+        )
+
         config = cls(
             enabled=data['ball_tracking']['enabled'],
             processing_fps=data['ball_tracking']['processing_fps'],
@@ -143,7 +165,8 @@ class BallTrackingConfig:
             tracker=tracker_cfg,
             ml_classifier=ml_cfg,
             camera_intrinsics=intrinsics,
-            performance=perf_cfg
+            performance=perf_cfg,
+            clustering=cluster_cfg,
         )
 
         # Validate

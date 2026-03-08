@@ -189,17 +189,19 @@ class BallTracker:
             return []
 
         # Compute cost matrix (Euclidean distance)
+        # Tracks that missed frames (camera shake) get a wider gate so they can
+        # still re-associate after a jump, without the large gate causing
+        # inter-ball confusion when balls are clustered close together.
         cost_matrix = np.zeros((len(detections), len(self.active_tracks)), dtype=np.float64)
         for i, detection in enumerate(detections):
             for j, track in enumerate(self.active_tracks):
                 dist = np.linalg.norm(
                     np.array(detection.center, dtype=np.float64) - track.state[:2]
                 )
-                # Apply distance threshold (reject if too far)
-                if dist > self.config.distance_threshold_px:
-                    cost_matrix[i, j] = 1e6  # Large cost = no assignment
-                else:
-                    cost_matrix[i, j] = dist
+                gate = (self.config.distance_threshold_px * 3.0
+                        if track.frames_since_update > 0
+                        else self.config.distance_threshold_px)
+                cost_matrix[i, j] = dist if dist <= gate else 1e6
 
         # Solve assignment problem
         det_indices, track_indices = linear_sum_assignment(cost_matrix)
@@ -235,13 +237,28 @@ class BallTracker:
         # Measurement
         z = np.array([detection.center[0], detection.center[1]], dtype=np.float64)
 
-        # Kalman update
-        y = z - (H @ track.state)  # Innovation
-        S = H @ track.covariance @ H.T + R  # Innovation covariance
-        K = track.covariance @ H.T @ np.linalg.inv(S)  # Kalman gain
-
-        track.state = track.state + K @ y
-        track.covariance = (np.eye(4, dtype=np.float64) - K @ H) @ track.covariance
+        if track.frames_since_update > 0:
+            # Hard-snap position after any missed frames (camera shake recovery).
+            # Blending slowly from a stale prediction makes the circle visually lag;
+            # snapping directly to the fresh measurement is always more accurate here.
+            track.state[0] = z[0]
+            track.state[1] = z[1]
+            # Reset velocity to zero — previous estimate was in old camera coordinates
+            track.state[2] = 0.0
+            track.state[3] = 0.0
+            track.covariance = np.diag([
+                self.config.position_noise_std ** 2,
+                self.config.position_noise_std ** 2,
+                self.config.velocity_noise_std ** 2 * 10,
+                self.config.velocity_noise_std ** 2 * 10,
+            ])
+        else:
+            # Normal Kalman update when track has been continuously matched
+            y_inn = z - (H @ track.state)  # Innovation
+            S = H @ track.covariance @ H.T + R  # Innovation covariance
+            K = track.covariance @ H.T @ np.linalg.inv(S)  # Kalman gain
+            track.state = track.state + K @ y_inn
+            track.covariance = (np.eye(4, dtype=np.float64) - K @ H) @ track.covariance
 
         # Update metadata
         track.frames_since_update = 0
