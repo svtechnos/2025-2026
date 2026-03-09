@@ -26,10 +26,28 @@ mkdir -p "${STAGE}/lib/systemd/system"
 mkdir -p "${STAGE}/usr/local/bin"
 
 # ── Copy source files ──────────────────────────────────────────────────────
-cp -r "${SRC}/svtvision"      "${STAGE}/opt/svtvision/"
-cp -r "${SRC}/dashboard"      "${STAGE}/opt/svtvision/"
-cp -r "${SRC}/config"         "${STAGE}/opt/svtvision/"
+cp -r "${SRC}/svtvision"        "${STAGE}/opt/svtvision/"
+cp -r "${SRC}/dashboard"        "${STAGE}/opt/svtvision/"
+cp -r "${SRC}/config"           "${STAGE}/opt/svtvision/"
 cp    "${SRC}/requirements.txt" "${STAGE}/opt/svtvision/"
+
+# ── Pre-download Python wheels for Linux amd64 (offline install on MS-R1) ──
+# Downloads binary wheels targeting Debian 12 (manylinux, Python 3.11, x86_64).
+# The .deb will contain these wheels so the MS-R1 needs no internet to pip install.
+# Any package without a matching binary wheel is noted below and fetched from PyPI
+# at install time (only onnxruntime-gpu typically falls into this category).
+echo "[build_deb] Downloading Python wheels for Linux amd64 / Python 3.11..."
+WHEELS="${STAGE}/opt/svtvision/wheels"
+mkdir -p "${WHEELS}"
+pip download \
+    --platform manylinux_2_17_x86_64 \
+    --platform linux_x86_64 \
+    --python-version 311 \
+    --implementation cp \
+    --only-binary :all: \
+    --dest "${WHEELS}" \
+    -r "${SRC}/requirements.txt" \
+    || echo "[build_deb] Warning: some wheels unavailable as pre-built binaries — they will be fetched from PyPI on first install."
 
 # ── DEBIAN control files ───────────────────────────────────────────────────
 cp debian/control   "${STAGE}/DEBIAN/control"
