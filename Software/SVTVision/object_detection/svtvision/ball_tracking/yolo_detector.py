@@ -40,7 +40,7 @@ class YOLODetector:
                 "onnxruntime not installed. Run: pip install onnxruntime-gpu"
             )
 
-        providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
+        providers = ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider']
         self._session = ort.InferenceSession(model_path, providers=providers)
         self._input_name = self._session.get_inputs()[0].name
 
