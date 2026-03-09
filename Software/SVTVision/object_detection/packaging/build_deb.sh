@@ -1,7 +1,12 @@
 #!/bin/bash
 # Build svtvision_<version>_amd64.deb
+#
+# Run on the DEVELOPMENT MACHINE (Mac/Linux), not on the MS-R1.
+# The resulting .deb contains all source code and can be transferred to the
+# MS-R1 via USB or SCP and installed with: sudo dpkg -i svtvision_*.deb
+#
 # Run from: object_detection/packaging/
-# Requires: dpkg-deb (install with: sudo apt install dpkg)
+# Requires: dpkg-deb   macOS: brew install dpkg   Linux: sudo apt install dpkg
 set -e
 
 PKG="svtvision"
@@ -47,7 +52,8 @@ dpkg-deb --build --root-owner-group "${STAGE}"
 echo ""
 echo "Built: packaging/build/${PKG}_${VERSION}_${ARCH}.deb"
 echo ""
-echo "Install on MS-R1:"
-echo "  sudo dpkg -i build/${PKG}_${VERSION}_${ARCH}.deb"
-echo "  # Copy models to /opt/svtvision/models/"
-echo "  sudo systemctl start svtvision"
+echo "Transfer to MS-R1 and install (no git required):"
+echo "  scp build/${PKG}_${VERSION}_${ARCH}.deb user@<ms-r1-ip>:~/"
+echo "  ssh user@<ms-r1-ip> 'sudo dpkg -i ${PKG}_${VERSION}_${ARCH}.deb'"
+echo "  # Then copy models to /opt/svtvision/models/"
+echo "  # Then: sudo systemctl start svtvision"
