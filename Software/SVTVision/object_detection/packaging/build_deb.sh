@@ -31,23 +31,42 @@ cp -r "${SRC}/dashboard"        "${STAGE}/opt/svtvision/"
 cp -r "${SRC}/config"           "${STAGE}/opt/svtvision/"
 cp    "${SRC}/requirements.txt" "${STAGE}/opt/svtvision/"
 
+# Remove build artifacts that don't belong in the package
+find "${STAGE}/opt/svtvision" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+rm -rf "${STAGE}/opt/svtvision/dashboard/dashboard-screenshots"
+
 # ── Pre-download Python wheels for Linux amd64 (offline install on MS-R1) ──
-# Downloads binary wheels targeting Debian 12 (manylinux, Python 3.11, x86_64).
-# The .deb will contain these wheels so the MS-R1 needs no internet to pip install.
-# Any package without a matching binary wheel is noted below and fetched from PyPI
-# at install time (only onnxruntime-gpu typically falls into this category).
+# Targeting Debian 12 (manylinux, Python 3.11, x86_64).
+# Two-pass strategy:
+#   Pass 1 — binary wheels for platform-specific packages (numpy, scipy, etc.)
+#             Uses --only-binary :all: as required by pip when --platform is set.
+#   Pass 2 — sdist-only pure-Python packages (filterpy) downloaded without
+#             platform constraints; they contain no native code so any platform works.
 echo "[build_deb] Downloading Python wheels for Linux amd64 / Python 3.11..."
 WHEELS="${STAGE}/opt/svtvision/wheels"
 mkdir -p "${WHEELS}"
+
+# Pass 1: binary wheels (excludes sdist-only packages)
+TMP_REQS=$(mktemp)
+grep -v "^filterpy" "${SRC}/requirements.txt" > "${TMP_REQS}"
 pip download \
+    --platform manylinux_2_35_x86_64 \
+    --platform manylinux_2_34_x86_64 \
     --platform manylinux_2_17_x86_64 \
     --platform linux_x86_64 \
     --python-version 311 \
     --implementation cp \
     --only-binary :all: \
     --dest "${WHEELS}" \
-    -r "${SRC}/requirements.txt" \
-    || echo "[build_deb] Warning: some wheels unavailable as pre-built binaries — they will be fetched from PyPI on first install."
+    -r "${TMP_REQS}"
+rm "${TMP_REQS}"
+
+# Pass 2: filterpy — sdist only, no binary wheel exists.
+# --no-deps avoids pulling Mac-specific matplotlib/numpy alongside it;
+# those deps are already covered by the Linux wheels in pass 1.
+pip download --no-deps --dest "${WHEELS}" "filterpy>=1.4.5"
+
+echo "[build_deb] Wheels downloaded: $(ls "${WHEELS}" | wc -l | tr -d ' ') files."
 
 # ── DEBIAN control files ───────────────────────────────────────────────────
 cp debian/control   "${STAGE}/DEBIAN/control"
