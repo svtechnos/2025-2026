@@ -1,0 +1,31 @@
+#!/bin/bash
+set -e
+
+INSTALL_DIR=/opt/svtvision
+
+# Create virtual environment
+if [ ! -d "${INSTALL_DIR}/venv" ]; then
+    python3 -m venv "${INSTALL_DIR}/venv"
+fi
+
+# Install Python dependencies
+"${INSTALL_DIR}/venv/bin/pip" install --quiet -r "${INSTALL_DIR}/requirements.txt"
+
+# Create models directory structure so the path exists
+mkdir -p "${INSTALL_DIR}/models/instance segmentation/v1"
+mkdir -p "${INSTALL_DIR}/models/instance segmentation/v2"
+mkdir -p "${INSTALL_DIR}/models/object detection"
+
+# Register and enable the systemd service
+systemctl daemon-reload
+systemctl enable svtvision.service
+
+echo ""
+echo "SVTVision installed successfully."
+echo ""
+echo "IMPORTANT: Copy your model files to ${INSTALL_DIR}/models/ before starting."
+echo "  models/instance segmentation/v2/best (3).onnx"
+echo ""
+echo "Then start the server:"
+echo "  sudo systemctl start svtvision"
+echo "  Dashboard: http://localhost:5800"

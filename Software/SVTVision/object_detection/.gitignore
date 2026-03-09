@@ -6,6 +6,9 @@ models/
 *.engine
 *.mlpackage
 
+# Debian package build output
+packaging/build/
+
 # Python
 __pycache__/
 *.pyc

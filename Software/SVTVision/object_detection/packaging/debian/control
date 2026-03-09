@@ -1,0 +1,13 @@
+Package: svtvision
+Version: 1.0.0
+Section: misc
+Priority: optional
+Architecture: amd64
+Depends: python3 (>= 3.8), python3-pip, python3-venv, libgl1
+Maintainer: SVTechno FRC Team
+Description: SVTVision ball detection and dashboard server for FRC 2026
+ Runs a Flask-SocketIO web dashboard on port 5800 and publishes NT4
+ NetworkTables data on port 5810 for the roboRIO.
+ .
+ Inference uses TensorRT (if installed) → CUDA → CPU via ONNX Runtime.
+ Models must be copied manually to /opt/svtvision/models/ after install.

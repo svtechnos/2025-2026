@@ -1,0 +1,5 @@
+#!/bin/bash
+set -e
+
+systemctl stop svtvision.service  || true
+systemctl disable svtvision.service || true
