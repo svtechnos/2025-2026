@@ -1,5 +1,13 @@
 #!/bin/bash
 set -e
 
-systemctl stop svtvision.service  || true
-systemctl disable svtvision.service || true
+case "$1" in
+    remove|purge|deconfigure)
+        systemctl stop svtvision.service    || true
+        systemctl disable svtvision.service || true
+        ;;
+    upgrade|failed-upgrade)
+        # Stop service before upgrade; postinst will restart it after
+        systemctl stop svtvision.service || true
+        ;;
+esac

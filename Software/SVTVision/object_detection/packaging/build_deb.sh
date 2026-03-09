@@ -10,12 +10,13 @@
 set -e
 
 PKG="svtvision"
-VERSION="1.0.0"
+VERSION="${1:-1.0.0}"   # Pass version as first arg: bash build_deb.sh 1.1.0
 ARCH="amd64"
 STAGE="build/${PKG}_${VERSION}_${ARCH}"
 SRC="$(cd .. && pwd)"  # object_detection/
 
-echo "[build_deb] Source: ${SRC}"
+echo "[build_deb] Version: ${VERSION}"
+echo "[build_deb] Source:  ${SRC}"
 echo "[build_deb] Staging: ${STAGE}"
 
 # Clean previous build
@@ -72,6 +73,12 @@ echo "[build_deb] Wheels downloaded: $(ls "${WHEELS}" | wc -l | tr -d ' ') files
 cp debian/control   "${STAGE}/DEBIAN/control"
 cp debian/postinst  "${STAGE}/DEBIAN/postinst"  && chmod 755 "${STAGE}/DEBIAN/postinst"
 cp debian/prerm     "${STAGE}/DEBIAN/prerm"     && chmod 755 "${STAGE}/DEBIAN/prerm"
+cp debian/postrm    "${STAGE}/DEBIAN/postrm"    && chmod 755 "${STAGE}/DEBIAN/postrm"
+
+# Stamp the version into the control file and compute installed size
+sed -i.bak "s/^Version:.*/Version: ${VERSION}/" "${STAGE}/DEBIAN/control" && rm "${STAGE}/DEBIAN/control.bak"
+INSTALLED_KB=$(du -sk "${STAGE}" | cut -f1)
+sed -i.bak "s/^Installed-Size:.*/Installed-Size: ${INSTALLED_KB}/" "${STAGE}/DEBIAN/control" && rm "${STAGE}/DEBIAN/control.bak"
 
 # ── systemd service ────────────────────────────────────────────────────────
 cp debian/svtvision.service "${STAGE}/lib/systemd/system/svtvision.service"

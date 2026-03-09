@@ -3,17 +3,17 @@ set -e
 
 INSTALL_DIR=/opt/svtvision
 
-# Create virtual environment
+# Create virtual environment (skip if already exists — preserves installed packages)
 if [ ! -d "${INSTALL_DIR}/venv" ]; then
     python3 -m venv "${INSTALL_DIR}/venv"
 fi
 
-# Install Python dependencies from bundled wheels (falls back to PyPI for any gaps)
+# Install / upgrade Python dependencies from bundled wheels (falls back to PyPI for gaps)
 "${INSTALL_DIR}/venv/bin/pip" install \
     --find-links "${INSTALL_DIR}/wheels" \
     -r "${INSTALL_DIR}/requirements.txt"
 
-# Create models directory structure so the path exists
+# Create models directory structure so the path exists on first install
 mkdir -p "${INSTALL_DIR}/models/instance segmentation/v1"
 mkdir -p "${INSTALL_DIR}/models/instance segmentation/v2"
 mkdir -p "${INSTALL_DIR}/models/object detection"
@@ -22,12 +22,24 @@ mkdir -p "${INSTALL_DIR}/models/object detection"
 systemctl daemon-reload
 systemctl enable svtvision.service
 
-echo ""
-echo "SVTVision installed successfully."
-echo ""
-echo "IMPORTANT: Copy your model files to ${INSTALL_DIR}/models/ before starting."
-echo "  models/instance segmentation/v2/best (3).onnx"
-echo ""
-echo "Then start the server:"
-echo "  sudo systemctl start svtvision"
-echo "  Dashboard: http://localhost:5800"
+# $1 = "configure", $2 = old version (non-empty on upgrade, empty on fresh install)
+case "$1" in
+    configure)
+        if [ -n "$2" ]; then
+            # Upgrading from an older version — restart the running service
+            systemctl restart svtvision.service || true
+            echo "SVTVision upgraded from $2 to current version."
+        else
+            # Fresh install — service is enabled but not started until models are copied
+            echo ""
+            echo "SVTVision installed successfully."
+            echo ""
+            echo "IMPORTANT: Copy your model files to ${INSTALL_DIR}/models/ before starting."
+            echo "  ${INSTALL_DIR}/models/instance segmentation/v2/best (3).onnx"
+            echo ""
+            echo "Then start the server:"
+            echo "  sudo systemctl start svtvision"
+            echo "  Dashboard: http://localhost:5800"
+        fi
+        ;;
+esac

@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+
+case "$1" in
+    purge)
+        # Full cleanup: remove venv and wheels (models are user data, keep them)
+        rm -rf /opt/svtvision/venv
+        rm -rf /opt/svtvision/wheels
+        # Remove install dir only if empty (models may still be there — preserve user data)
+        rmdir /opt/svtvision 2>/dev/null || true
+        ;;
+    remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        # Leave venv and models intact for potential reinstall / rollback
+        ;;
+esac

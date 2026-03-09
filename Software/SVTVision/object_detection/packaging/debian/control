@@ -1,5 +1,6 @@
 Package: svtvision
 Version: 1.0.0
+Installed-Size: 0
 Section: misc
 Priority: optional
 Architecture: amd64
