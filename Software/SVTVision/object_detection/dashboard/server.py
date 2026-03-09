@@ -461,6 +461,11 @@ def _emit_telemetry(result):
         detector_type=pipeline.detector_type,
         focal_length_px=config.camera_intrinsics.focal_length_px,
         image_center_x=config.camera_intrinsics.image_center_x,
+        tracks=tracks_payload,
+        clusters=clusters_payload,
+        timestamp_ms=int(time.monotonic() * 1000),
+        latency_p95_ms=stats.get('p95', 0.0),
+        latency_mean_ms=stats.get('mean', 0.0),
     )
 
     socketio.emit('telemetry', {
